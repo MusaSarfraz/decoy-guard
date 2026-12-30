@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+decoyguard.json
+decoyguard.json.tmp
+.pytest_cache/

@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Decoy Guard</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{color-scheme:light dark}
+body{font:16px/1.5 system-ui,sans-serif;max-width:900px;margin:auto;padding:16px}
+.item{border-top:1px solid #8886;padding:10px 0;display:flex;gap:12px;justify-content:space-between;align-items:center;flex-wrap:wrap}
+.item div{flex:1 1 300px;overflow-wrap:anywhere}
+button{font:inherit;padding:6px 14px;cursor:pointer}
+small{opacity:.7;display:block}
+</style></head><body>
+<h1>Decoy Guard</h1>
+<p id="msg" role="status"></p>
+<h2>Alerts</h2><div id="alerts"></div>
+<h2>Decoys</h2><p>Nothing goes live until you approve it.</p><div id="decoys"></div>
+<p><button id="more">Suggest another</button></p>
+<script>
+const token = location.hash.slice(1), $ = id => document.getElementById(id);
+function el(tag, text) { const e = document.createElement(tag); e.textContent = text; return e; }
+async function call(url, method) {
+  const r = await fetch(url, {method: method || 'GET', headers: {'X-Token': token}});
+  if (!r.ok) throw new Error(r.status === 403 ? 'Open the full dashboard link printed in the terminal.' : 'That did not work.');
+  return r.json();
+}
+function row(title, detail, actions) {
+  const item = el('div', ''), words = el('div', '');
+  item.className = 'item';
+  words.append(el('b', title), el('small', detail));
+  item.append(words);
+  for (const [label, url] of actions) {
+    const b = el('button', label);
+    b.onclick = async () => { try { await call(url, 'POST'); load(); } catch (e) { $('msg').textContent = e.message; } };
+    item.append(b);
+  }
+  return item;
+}
+// Paths and browser names come from visitors: only ever shown with textContent.
+async function load() {
+  try {
+    const s = await call('/api/state');
+    $('msg').textContent = '';
+    $('alerts').replaceChildren(...s.alerts.map(a => row(
+      `${a.kind}: ${a.decoy}`,
+      `${a.time} · ${a.visitor} · ${a.method} ${a.path} · ${a.agent}` + (a.harmless ? ' · marked harmless' : ''),
+      a.harmless ? [] : [['Harmless', `/api/alerts/${a.id}/harmless`]])));
+    if (!s.alerts.length) $('alerts').append(el('p', 'No alerts yet.'));
+    $('decoys').replaceChildren(...s.decoys.filter(d => d.status !== 'removed').map(d => row(
+      `${d.path} (${d.status})`, `${d.why} Listed: ${d.listed}.`,
+      (d.status === 'suggested' ? [['Approve', `/api/decoys/${d.id}/approve`]] : [])
+        .concat([['Remove', `/api/decoys/${d.id}/remove`]]))));
+  } catch (e) { $('msg').textContent = e.message; }
+}
+$('more').onclick = async () => { try { await call('/api/suggest', 'POST'); load(); } catch (e) { $('msg').textContent = e.message; } };
+load(); setInterval(load, 3000);
+</script></body></html>
