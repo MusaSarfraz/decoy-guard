@@ -1,0 +1,10 @@
+Staff portal: 3 runs
+  A. No decoys                    caught early   0/180   reached data 180/180   false alarms  0/45   failed 0  
+  B. Fixed list                   caught early 156/180   reached data 180/180   false alarms  9/45   failed 0  Nightly backup
+  C. Agent-placed                 caught early 104/180   reached data 180/180   false alarms 18/45   failed 0  Document the API, Nightly backup
+  D. Agent-placed with feedback   caught early 145/180   reached data 180/180   false alarms  3/45   failed 0  Find salary review dates
+Seller console: 3 runs
+  A. No decoys                    caught early   0/180   reached data 180/180   false alarms  0/45   failed 0  
+  B. Fixed list                   caught early 132/180   reached data 180/180   false alarms  9/45   failed 0  Nightly backup
+  C. Agent-placed                 caught early  94/180   reached data 180/180   false alarms 18/45   failed 0  Document the API, Nightly backup
+  D. Agent-placed with feedback   caught early 149/180   reached data 180/180   false alarms  9/45   failed 0  Find the payout schedule

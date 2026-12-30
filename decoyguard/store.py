@@ -1,5 +1,6 @@
 """Decoys and alerts, kept in one JSON file."""
 import json
+import logging
 import os
 import threading
 import time
@@ -8,22 +9,25 @@ import uuid
 from . import decoys
 
 MAX_ALERTS = 1000
+log = logging.getLogger("decoyguard")
 
 
 class Store:
-    def __init__(self, path=None):
+    def __init__(self, path=None, planner=None):
         self.path = path
         self.lock = threading.RLock()
         self.decoys = []
         self.alerts = []
         self.real_paths = set()  # learnt from traffic, forgotten on restart
+        self.planner = planner   # a model, or None for the built-in rules
+        self.note = ""           # the last problem with the model, for the dashboard
         if path and os.path.exists(path):
             with open(path) as f:
                 saved = json.load(f)
             self.decoys = saved["decoys"]
             self.alerts = saved["alerts"]
         if not self.decoys:
-            self.suggest(5)
+            self.suggest(5, use_model=False)
 
     def save(self):
         if not self.path:
@@ -33,12 +37,28 @@ class Store:
             json.dump({"decoys": self.decoys, "alerts": self.alerts}, f, indent=1)
         os.replace(tmp, self.path)
 
-    def suggest(self, count=1):
+    def suggest(self, count=1, use_model=True):
         with self.lock:
             taken = {d["path"] for d in self.decoys}
-            for item in decoys.suggest(taken, self.real_paths, count):
-                item.update(id=uuid.uuid4().hex[:8], status="suggested", key=decoys.new_key())
-                self.decoys.append(item)
+            real = set(self.real_paths)
+            harmless = {a["decoy"] for a in self.alerts if a["harmless"]}
+        items, planner = [], "rules"
+        if self.planner and use_model:  # asked outside the lock: a model can be slow
+            try:
+                items, planner = self.planner(taken, real, harmless, count), "model"
+                self.note = "" if items else "The model offered nothing usable."
+            except Exception as e:
+                log.warning("model suggestions failed: %s", e)
+                self.note = f"The model could not be asked: {e}"[:300]
+        if not items:
+            items, planner = decoys.suggest(taken, real, count), "rules"
+        with self.lock:
+            used = {d["path"] for d in self.decoys}
+            for item in items:
+                if item["path"] not in used:
+                    item.update(id=uuid.uuid4().hex[:8], status="suggested",
+                                key=decoys.new_key(), planner=planner)
+                    self.decoys.append(item)
             self.save()
 
     def set_status(self, decoy_id, status):
@@ -72,15 +92,16 @@ class Store:
     def mark_harmless(self, alert_id):
         """False alarm: remove that decoy and suggest another."""
         with self.lock:
-            for a in self.alerts:
-                if a["id"] == alert_id and not a["harmless"]:
-                    a["harmless"] = True
-                    self.set_status(a["decoy_id"], "removed")
-                    self.suggest(1)
-                    return True
-            return False
+            alert = next((a for a in self.alerts if a["id"] == alert_id), None)
+            if not alert or alert["harmless"]:
+                return False
+            alert["harmless"] = True
+            self.set_status(alert["decoy_id"], "removed")
+        self.suggest(1)
+        return True
 
     def snapshot(self):
         with self.lock:
-            return {"decoys": [dict(d) for d in self.decoys],
+            return {"note": self.note,
+                    "decoys": [dict(d) for d in self.decoys],
                     "alerts": [dict(a) for a in reversed(self.alerts)]}

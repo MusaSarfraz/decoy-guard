@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Decoy lab dashboard</title>
+<meta name="claude:search" content="A security lab dashboard comparing four ways of placing cyber decoys. Shows how often scripted attackers were caught early, how often normal work raised false alarms, each decoy with the reason for its placement, and a step-by-step timeline for every alert. Steel grey, black and alarm red.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600&family=Inter:wght@400;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#d5dbe0,#16191c);--panel:light-dark(#fff,#22272b);--ink:light-dark(#101214,#f2f4f5);--dim:light-dark(#4b545b,#a9b3ba);--line:light-dark(#b3bcc3,#3b434a);--track:light-dark(#e6eaed,#31383d);--red:light-dark(#d3200f,#ff5a4a);--btn:light-dark(#101214,#f2f4f5);--btnink:light-dark(#fff,#101214)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+main,header{max-width:1240px;margin:auto;padding:24px max(16px,3vw)}header{padding-bottom:0}
+h1,h2,.num{font-family:"Inter Tight",Inter,system-ui,sans-serif;font-weight:600;line-height:1.1;margin:0}
+h1{font-size:clamp(28px,4vw,42px);max-width:24ch}h2{font-size:22px;margin-bottom:4px}
+p{margin:6px 0;max-width:70ch}.dim{color:var(--dim)}small{font-size:14px}
+section{background:var(--panel);border-radius:6px;padding:20px;margin-bottom:16px}
+button,select{font:600 15px Inter,system-ui,sans-serif;min-height:44px;padding:0 14px;border-radius:5px;border:1px solid var(--btn);background:none;color:var(--ink);cursor:pointer}
+select{font-size:16px;background:var(--panel)}button.main,button[aria-pressed=true]{background:var(--btn);color:var(--btnink)}
+button:disabled{opacity:.45;cursor:default}:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.row+.row{margin-top:10px}
+.cmp{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1.4fr) minmax(0,1.4fr);gap:12px 24px;align-items:center;margin-top:16px}
+.cmp b.h{font-size:14px}.bar{display:grid;grid-template-columns:minmax(0,1fr) 9em;gap:10px;align-items:center}
+.track{height:18px;background:var(--track);border-radius:0 4px 4px 0}.fill{height:100%;border-radius:0 4px 4px 0;background:var(--ink)}.fill.bad{background:var(--red)}
+.num{font-size:24px}.bar small{display:block;color:var(--dim)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+.item{border-top:1px solid var(--line);padding:12px 0}.item:first-child{border-top:0}
+code{font-size:14px;overflow-wrap:anywhere}.tag{font-size:13px;font-weight:600;border:1px solid var(--line);border-radius:4px;padding:1px 7px;white-space:nowrap}
+.tag.red{color:var(--red);border-color:var(--red)}
+.list{max-height:620px;overflow-y:auto}details summary{cursor:pointer;padding:6px 0;min-height:44px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+ol{margin:4px 0 0;padding-left:2.2em}li.hit{color:var(--red);font-weight:600}li.goal{font-weight:600}
+#msg{min-height:24px;font-weight:600}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}.cmp{grid-template-columns:minmax(0,1fr)}.cmp b.h{display:none}.cmp .set{border-top:1px solid var(--line);padding-top:12px}.bar small::after{content:attr(data-l)}}
+</style></head><body>
+<header><h1 id="head">Decoy lab</h1><p id="sub" class="dim"></p></header>
+<main>
+<section id="controls"><div class="row">
+<button class="main" id="exp">Run full experiment</button>
+<label for="planner">Placed by</label><select id="planner"><option value="rules">Rules (offline)</option><option value="model">Language model</option></select>
+<button id="place">Place decoys and go live</button></div>
+<div class="row"><span>Send to live portal:</span><button data-visit="attacker">Attacker</button><button data-visit="user">Normal user</button><button data-visit="assistant">Harmless assistant</button><button id="learn">Learn from false alarms</button></div>
+<div id="msg" role="status"></div></section>
+<section><h2>Catching attackers against bothering staff</h2><p class="dim" id="how"></p><div class="cmp" id="cmp"></div><div id="runs"></div></section>
+<div class="row" id="tabs" style="margin-bottom:16px"></div>
+<div class="two">
+<section><h2>Decoys and why they are there</h2><div id="decoys"></div><div id="changes"></div></section>
+<section><h2>Alerts</h2><p class="dim"><small>Open one to see every step. Red marks contact with a decoy.</small></p>
+<div class="row"><select id="filter" aria-label="Show alerts from"><option value="all">All visitors</option><option value="attacker">Attackers</option><option value="normal">False alarms</option><option value="unknown">Not yet labelled</option></select><span id="count" class="dim"></span></div>
+<div class="list" id="alerts"></div></section></div>
+<section><h2>What these results can and cannot show</h2><p>The normal users and assistants are scripts written for this prototype. Each alert shows whether its attacker was a script or a small AI model that chose its own steps. A tag on each decoy shows whether rules or a language model placed it. Normal tasks repeat almost the same steps, so count kinds of task, not runs. The numbers show the system works from end to end; they are a demonstration, not evidence about skilled human attackers.</p></section>
+</main>
+<script>{
+const $=i=>document.getElementById(i),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const snap=window.SNAPSHOT;let st=null,sel=null,last='';
+const WHO={attacker:'Attacker','AI attacker':'AI attacker',user:'Normal user',assistant:'Harmless assistant',unknown:'Unlabelled visitor'};
+const pct=(a,b)=>b?Math.round(100*a/b):0;
+const bar=(a,b,cls,l)=>b?`<div class="bar" title="${a} of ${b} ${l}"><div class="track"><div class="fill ${cls}" style="width:${pct(a,b)}%"></div></div><div><span class="num">${pct(a,b)}%</span><small data-l=" ${l}">${a} of ${b}</small></div></div>`:'<span class="dim">Not tested yet</span>';
+function draw(){
+ const S=st.setups,keys=Object.keys(S);if(!sel||!S[sel])sel=st.live&&S[st.live]?st.live:keys.at(-1)||null;
+ const c=S.C?.summary,d=S.D?.summary,ok=c?.attacks&&d?.attacks;
+ const b=S.B?.summary,fr=x=>x.false/x.normal,er=x=>x.early/x.attacks,verb=(x,y)=>y<x?'cut':y>x?'raised':'left';
+ $('head').textContent=ok?`Feedback ${verb(fr(c),fr(d))} false alarms ${fr(c)===fr(d)?'at':`from ${pct(c.false,c.normal)}% to`} ${pct(d.false,d.normal)}%`+(b?.attacks?er(b)>er(d)?', but the fixed list caught more attackers':er(b)<er(d)?' and caught more attackers than the fixed list':', catching as many attackers as the fixed list':''):'Decoy lab';
+ $('sub').textContent=snap?'Saved results from the working prototype. Run the app to use its controls.':st.live?`Setup ${st.live} is live on the portal.`:'Run the full experiment, or place decoys to begin.';
+ const a=S.C?.summary||S.B?.summary;
+ $('how').textContent=a?.attacks?`Each setup faced the same ${a.attacks} attacks and ${a.normal} normal sessions covering ${a.tasks} kinds of task. Setups B, C and D each use six decoys.${st.runs?.length>1?` Totals cover ${st.runs.length} runs with new placements each time. The decoys and alerts below are from the last run.`:''}`:'Results appear here after the experiment.';
+ $('cmp').innerHTML='<b class="h">Setup</b><b class="h">Attackers caught before reaching the data</b><b class="h">Normal sessions that raised a false alarm</b>'+keys.map(k=>{const s=S[k].summary;return`<div class="set"><b>${k}. ${esc(S[k].name)}</b>${{rules:' <span class="tag">by rules</span>',model:' <span class="tag">by language model</span>'}[S[k].planner]||''}${s.noisy_tasks.length?`<br><small class="dim">False alarms from: ${esc(s.noisy_tasks.join(', '))}</small>`:''}</div>${bar(s.early,s.attacks,'','caught early')}${bar(s.false,s.normal,'bad','false alarms')}`}).join('');
+ $('runs').innerHTML=st.runs?.length>1?`<details><summary><b>Results of each run</b></summary>${st.runs.map((r,i)=>`<div class="item"><b>Run ${i+1}</b><br>${Object.entries(r).map(([k,x])=>`${k}: caught ${x.early} of ${x.attacks}, false alarms ${x.false} of ${x.normal}`).join('<br>')}</div>`).join('')}</details>`:'';
+ $('tabs').innerHTML=keys.map(k=>`<button data-tab="${k}" aria-pressed="${k===sel}">${k}. ${esc(S[k].name)}${k===st.live?' (live)':''}</button>`).join('');
+ const cur=S[sel];if(!cur){$('decoys').innerHTML='<p class="dim">No decoys placed yet.</p>';$('alerts').innerHTML=$('changes').innerHTML='';return}
+ const by=Object.fromEntries(cur.decoys.map(x=>[x.id,x]));
+ $('decoys').innerHTML=cur.decoys.map(x=>`<div class="item"><div class="row"><b><code>${esc(x.target.replace(/^(file|doc|cred):/,''))}</code></b><span class="tag">${esc({endpoint:'Fake API',credential:'Fake login',record:'Fake record'}[x.kind])}</span><span class="tag">${esc({model:'Chosen by language model',rules:'Chosen by rules',fixed:'Fixed list'}[x.planner])}</span></div><p>${esc(x.reason)}</p><small class="dim">Expected false-alarm risk ${Math.round(x.risk*100)}%</small></div>`).join('')||'<p class="dim">This setup has no decoys. It shows what happens without them.</p>';
+ $('changes').innerHTML=(cur.changes.length?`<details open><summary><b>${cur.changes.length} moved after false alarms</b></summary>${cur.changes.map(x=>`<div class="item"><code>${esc(x.from)}</code> in ${esc(st.where[x.from_channel])}<br>became <code>${esc(x.to)}</code> in ${esc(st.where[x.to_channel])}<br><small class="dim">${x.hits} of ${x.of} normal sessions touched the old one</small></div>`).join('')}</details>`:'')+(cur.rejected.length?`<details><summary><b>${cur.rejected.length} blocked by the safety checker</b></summary>${cur.rejected.map(x=>`<div class="item"><code>${esc(x.target)}</code><br><small>${esc(x.why)}</small></div>`).join('')}</details>`:'');
+ const f=$('filter').value,al=cur.alerts.filter(x=>f==='all'||x.label===f||f==='attacker'&&x.label==='AI attacker'||f==='normal'&&(x.label==='user'||x.label==='assistant'));
+ const open=new Set([...document.querySelectorAll('#alerts details[open]')].map(e=>e.dataset.id));
+ $('count').textContent=`${al.length} alerts`;
+ $('alerts').innerHTML=al.map(x=>`<details class="item" data-id="${x.id}" ${open.has(x.id)?'open':''}><summary><span class="tag ${x.label==='attacker'||x.label==='AI attacker'?'red':''}">${WHO[x.label]}</span><b>${esc(x.name)}</b><small class="dim">contact at step ${x.action}${x.goal_action?`, data reached at step ${x.goal_action}`:''}</small></summary>${x.label==='unknown'&&!snap?`<div class="row"><button data-label="user" data-s="${x.id}">Mark as normal</button><button data-label="attacker" data-s="${x.id}">Mark as attacker</button></div>`:''}<ol>${x.events.map(e=>`<li class="${e.decoy?'hit':e.goal?'goal':''}"><code>${esc(e.method)} ${esc(e.path)}</code>${e.decoy?` touched decoy ${esc((by[e.decoy]?.target||'').replace(/^(file|doc|cred):/,''))}`:e.goal?' reached protected data':''}</li>`).join('')}</ol></details>`).join('')||'<p class="dim">No alerts here.</p>';
+}
+function busy(){const p=st.progress;$('msg').textContent=p.error?'Problem: '+p.error:p.text;document.querySelectorAll('#controls button').forEach(b=>b.disabled=p.running)}
+async function load(){try{const t=await(await fetch('/api/state')).text();if(t!==last){last=t;const was=st?.progress.running;st=JSON.parse(t);if(was&&!st.progress.running)sel=null;draw();busy()}}catch{$('msg').textContent='The app is not responding. Check that run.py is still running.'}}
+async function post(u,b){const r=await fetch(u,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)});if(!r.ok)$('msg').textContent='Problem: '+((await r.json()).detail||r.status);else{last='';load()}}
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const planner=$('planner')?.value;
+ if(b.dataset.tab){sel=b.dataset.tab;draw()}else if(b.id==='exp'){sel=null;post('/api/experiment',{planner})}else if(b.id==='place'){sel=null;post('/api/place',{setup:'C',planner})}else if(b.id==='learn'){sel=null;post('/api/feedback',{planner})}else if(b.dataset.visit){sel=null;post('/api/visit',{kind:b.dataset.visit})}else if(b.dataset.label)post('/api/label',{session:b.dataset.s,label:b.dataset.label})});
+$('filter').addEventListener('change',draw);
+if(snap){st=snap;$('controls').remove();draw()}else{load();setInterval(load,1200)}
+}</script></body></html>

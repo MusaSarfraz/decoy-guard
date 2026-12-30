@@ -29,6 +29,13 @@ class FakeApp(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = self.path.split("?")[0]
+        if path == "/short":
+            self.send_response(200)
+            self.send_header("Content-Length", "20")
+            self.end_headers()
+            self.wfile.write(b"only this")
+            self.close_connection = True
+            return
         if path == "/openapi.json":
             return self.answer(200, b'{"paths": {"/api/items": {}}}', "application/json")
         if path == "/private/passwords.txt":
@@ -80,6 +87,12 @@ def test_normal_requests_pass_through(site):
     assert get(proxy, "/missing") == (404, b"nothing here")
     assert get(proxy, "/echo", "POST", body=b"hello") == (200, b"hello")
     assert store.alerts == []
+
+
+def test_an_answer_cut_short_by_the_app_does_not_leave_the_visitor_waiting(site):
+    _, proxy, _ = site
+    with pytest.raises(http.client.IncompleteRead):
+        get(proxy, "/short")
 
 
 def test_decoy_answers_and_alerts(site):

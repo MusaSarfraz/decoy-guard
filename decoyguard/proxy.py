@@ -1,16 +1,12 @@
 """The proxy. Only a request for a live decoy address gets a second look."""
-import base64
-import binascii
-import difflib
 import http.client
-import json
 import logging
-import posixpath
-import secrets
+import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import unquote, urlsplit
+from urllib.parse import urlsplit
 
 from . import decoys
+from .core import add_listing, clean_path, looks_same, neighbour, reused
 
 log = logging.getLogger("decoyguard")
 
@@ -22,46 +18,6 @@ MAX_COMPARE = 200_000
 
 class BadRequest(Exception):
     pass
-
-
-def clean_path(target):
-    """The address as the app is likely to read it: decoded, no query, no // or /./"""
-    path = unquote(target.split("?", 1)[0])
-    return "/" + posixpath.normpath(path).lstrip("/")
-
-
-def neighbour(path):
-    """A made-up address next to this one, with the same ending."""
-    folder, name = posixpath.split(path)
-    ending = posixpath.splitext(name)[1]
-    return posixpath.join(folder, secrets.token_hex(6) + ending)
-
-
-def looks_same(first, first_path, second, second_path):
-    """Does the app answer these two addresses the same way (so nothing real is there)?"""
-    status_a, headers_a, body_a = first
-    status_b, headers_b, body_b = second
-    if status_a != status_b:
-        return False
-    if status_a in (404, 410):
-        return True
-
-    def strip(text, path):
-        for part in (path, posixpath.basename(path)):
-            if part:
-                text = text.replace(part, "")
-        return text
-
-    if 300 <= status_a < 400:
-        return (strip(headers_a.get("Location", ""), first_path)
-                == strip(headers_b.get("Location", ""), second_path))
-    if headers_a.get_content_type() != headers_b.get_content_type():
-        return False
-    a = strip(body_a.decode("latin-1"), first_path)
-    b = strip(body_b.decode("latin-1"), second_path)
-    if a == b:
-        return True
-    return difflib.SequenceMatcher(None, a[:5000], b[:5000], autojunk=False).ratio() >= 0.9
 
 
 class Proxy(BaseHTTPRequestHandler):
@@ -158,6 +114,8 @@ class Proxy(BaseHTTPRequestHandler):
             self.wfile.flush()
         if chunked:
             self.wfile.write(b"0\r\n\r\n")
+        elif response.length:  # the app sent less than it announced: do the same, then close
+            self.close_connection = True
 
     # ---- decoys ----
 
@@ -168,18 +126,8 @@ class Proxy(BaseHTTPRequestHandler):
                     self.client_address[0])
 
     def check_reused_keys(self):
-        seen = [unquote(self.path)]
-        for value in self.headers.values():
-            seen.append(value)
-            if value[:6].lower() == "basic ":
-                try:
-                    seen.append(base64.b64decode(value[6:]).decode("latin-1"))
-                except (binascii.Error, ValueError):
-                    pass
-        text = "\n".join(seen)
-        for d in list(self.server.store.decoys):  # removed decoys' keys still count
-            if d["key"] in text:
-                self.alert(d, "fake key used")
+        for d in reused(list(self.server.store.decoys), self.path, self.headers.values()):
+            self.alert(d, "fake key used")
 
     def try_decoy(self, decoy, path):
         """Returns True once the visitor has been answered."""
@@ -207,21 +155,12 @@ class Proxy(BaseHTTPRequestHandler):
             return False
         response = self.ask_app("GET", self.path, plain=True)
         body = response.read()
-        status, headers = response.status, response.getheaders()
-        if where == "robots" and status in (200, 404):
-            lines = "".join(f"Disallow: {p}\n" for p in paths)
-            old = body.decode("utf-8", "replace").rstrip() + "\n\n" if status == 200 else ""
-            body = (old + "User-agent: *\n" + lines).encode()
-            status, headers = 200, [("Content-Type", "text/plain; charset=utf-8")]
-        elif where == "openapi" and status == 200:
-            try:
-                doc = json.loads(body)
-                for p in paths:
-                    doc["paths"].setdefault(p, {"get": {"responses": {"200": {"description": "OK"}}}})
-                body = json.dumps(doc).encode()
-            except (ValueError, KeyError, TypeError, AttributeError):
-                pass  # not a description we understand: send it unchanged
-        self.send(status, headers, body)
+        changed = add_listing(where, paths, response.status, body)
+        if changed:
+            status, kind, body = changed
+            self.send(status, [("Content-Type", kind)], body)
+        else:
+            self.send(response.status, response.getheaders(), body)
         return True
 
     # ---- every request ----
@@ -258,9 +197,16 @@ class Proxy(BaseHTTPRequestHandler):
     do_GET = do_HEAD = do_POST = do_PUT = do_PATCH = do_DELETE = do_OPTIONS = handle_any
 
 
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        if not isinstance(sys.exc_info()[1], ConnectionError):  # visitors may hang up
+            super().handle_error(request, client_address)
+
+
 def make_proxy(app_url, store, host="127.0.0.1", port=8080, openapi="/openapi.json"):
-    server = ThreadingHTTPServer((host, port), Proxy)
-    server.daemon_threads = True
+    server = Server((host, port), Proxy)
     server.app = urlsplit(app_url)
     if server.app.scheme not in ("http", "https") or not server.app.hostname:
         raise ValueError("app address must look like http://127.0.0.1:3000")

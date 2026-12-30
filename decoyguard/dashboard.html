@@ -38,14 +38,14 @@ function row(title, detail, actions) {
 async function load() {
   try {
     const s = await call('/api/state');
-    $('msg').textContent = '';
+    $('msg').textContent = s.note;
     $('alerts').replaceChildren(...s.alerts.map(a => row(
       `${a.kind}: ${a.decoy}`,
       `${a.time} · ${a.visitor} · ${a.method} ${a.path} · ${a.agent}` + (a.harmless ? ' · marked harmless' : ''),
       a.harmless ? [] : [['Harmless', `/api/alerts/${a.id}/harmless`]])));
     if (!s.alerts.length) $('alerts').append(el('p', 'No alerts yet.'));
     $('decoys').replaceChildren(...s.decoys.filter(d => d.status !== 'removed').map(d => row(
-      `${d.path} (${d.status})`, `${d.why} Listed: ${d.listed}.`,
+      `${d.path} (${d.status})`, `${d.why} Listed: ${d.listed}. Chosen by ${d.planner === 'model' ? 'a language model' : 'built-in rules'}.`,
       (d.status === 'suggested' ? [['Approve', `/api/decoys/${d.id}/approve`]] : [])
         .concat([['Remove', `/api/decoys/${d.id}/remove`]]))));
   } catch (e) { $('msg').textContent = e.message; }
